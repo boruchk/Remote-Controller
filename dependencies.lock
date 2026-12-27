@@ -1,4 +1,24 @@
 dependencies:
+  espressif/cjson:
+    component_hash: e788323270d90738662d66fffa910bfe1fba019bba087f01557e70c40485b469
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.7.19~2
+  espressif/mdns:
+    component_hash: 29c9a54a0ac5bc47ef6bc6fad0e25562e93e4daba858a9742b7a8e3c3077503f
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.16.1
   idf:
     source:
       type: idf
@@ -24,8 +44,10 @@ dependencies:
     - esp32p4
     version: 1.0.2
 direct_dependencies:
+- espressif/cjson
+- espressif/mdns
 - idf
 - jorgecis/irremoteidf
-manifest_hash: b31c76cacfb3e1bf195f6656b2b5f2067bd5281a90c9a685fb7fa7c6d58f8874
+manifest_hash: 1a844256088ebc505ab148b4a78a5d3b67e0812d3e17b33fcdadd4e3c7035a67
 target: esp32
 version: 3.0.0

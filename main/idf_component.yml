@@ -3,3 +3,7 @@ dependencies:
     version: ">=6.1"
   jorgecis/irremoteidf:
     version: "==1.0.2"
+  espressif/cjson:
+    version: "^1.7.19"
+  espressif/mdns:
+    version: "^1.16.1"

@@ -12,11 +12,15 @@ An ESP32-based universal remote control. Goals, in order:
 
 It must be able to control an air conditioner, not just TV-type remotes. AC remotes generally send their full state (power, mode, temperature, fan) in every message, so the device has to build messages, not only replay recordings.
 
-## Status
+## Status and plan
 
-Step 1 (read codes) is written but not tested with real IR hardware: `main/ir_receiver.*` wraps the IR library and `main/main.cpp` prints each message. Sending, the web page and Google Home are not started.
+1. **Read codes:** written, not tested with real IR hardware.
+2. **Wi-Fi and web page:** written on the `wifi-web-page` branch, not tested on the board. Shows device status and received codes.
+3. **Send codes:** `IrSender` with `CONFIG_IRREMOTE_TX_HW_CARRIER=y`. Ignore the receiver while sending. Test by replaying a recording first.
+4. **AC controls and saved buttons:** `AcController` holds the AC state and is the only path to the AC, for the web page, Google Home and the AC's own remote (heard by the receiver). An `IslandaireProtocol` class builds the messages. State and saved buttons go in NVS. Combine quick changes into one command.
+5. **Google Home:** Sinric Pro's window AC device. It has no fan-only mode and uses Celsius, while the AC uses whole degrees Fahrenheit.
 
-IR parts have not been bought yet.
+Check firmware size after every build and free memory (on the web page) after every step; RAM is the tighter limit.
 
 ## Decisions
 
@@ -24,10 +28,8 @@ Agreed on 2026-12-26:
 
 - **Language:** C++ on ESP-IDF v6.1.1. No Python on the device.
 - **IR library:** `jorgecis/irremoteidf` (an ESP-IDF port of IRremoteESP8266) for reading and sending. Its authors have not verified it on real IR hardware, so test it on the bench before building on it. If it fails, compare against IRremoteESP8266 on Arduino.
-- **Wi-Fi control:** a web page served by `esp_http_server`, built before Google Home.
+- **Wi-Fi control:** a web page served by `esp_http_server`, built before Google Home. No password, home network only.
 - **Google Home:** Sinric Pro through its ESP-IDF component. Matter (as a thermostat) is a possible later upgrade; the user has a Nest Mini, which works as a Matter hub.
-
-Build order: read codes, send codes, save codes and add the web page, connect Google Home.
 
 Still open:
 
@@ -52,7 +54,7 @@ Still open:
 
 ## Build
 
-The current skeleton uses ESP-IDF v6.1.1. In PowerShell (not cmd):
+The project uses ESP-IDF v6.1.1. In PowerShell (not cmd):
 
 ```powershell
 . C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1
@@ -61,6 +63,9 @@ idf.py -p COM7 flash monitor
 ```
 
 - The leading `. ` is required; without it `idf.py` may not be defined in the terminal.
+- Set the Wi-Fi name and password with `idf.py menuconfig` > Remote controller. They are saved in `sdkconfig`. Never put them in `sdkconfig.defaults` or any other committed file, and don't print `sdkconfig`'s password. `set-target` clears them.
+- `MINIMAL_BUILD` is on, so list every ESP-IDF component `main` uses in `PRIV_REQUIRES` in `main/CMakeLists.txt`.
+- Don't build while the user is building in VS Code; both use `build/`.
 - Flashing replaces the program on the board, so only flash when asked to.
 - Put settings worth keeping in `sdkconfig.defaults`. `sdkconfig` is generated and ignored by git.
 - A full rebuild can take more than 10 minutes. Avoid `fullclean` and `set-target` unless they are needed.
