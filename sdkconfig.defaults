@@ -5,3 +5,11 @@ CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
 # 1 ms tick, recommended by irremoteidf for accurate IR sending
 CONFIG_FREERTOS_HZ=1000
+
+# Two 1700K app slots: room for Wi-Fi and Google Home, and for updates over Wi-Fi
+CONFIG_PARTITION_TABLE_TWO_OTA_LARGE=y
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# Debug commands we don't use; they need the console component
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
