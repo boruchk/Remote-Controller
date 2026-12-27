@@ -1,0 +1,7 @@
+# ESP32-D0WD-V3 (revision v3.0), 4 MB flash
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESP32_REV_MIN_3=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# 1 ms tick, recommended by irremoteidf for accurate IR sending
+CONFIG_FREERTOS_HZ=1000

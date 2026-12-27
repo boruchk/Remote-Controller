@@ -1,0 +1,5 @@
+dependencies:
+  idf:
+    version: ">=6.1"
+  jorgecis/irremoteidf:
+    version: "==1.0.2"

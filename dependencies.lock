@@ -1,0 +1,31 @@
+dependencies:
+  idf:
+    source:
+      type: idf
+    version: 6.1.1
+  jorgecis/irremoteidf:
+    component_hash: 16bc7e03ea711fa7118d85803c76d314f0fee78f160f610c337439ac1ecbba68
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32
+    - esp32s2
+    - esp32s3
+    - esp32c2
+    - esp32c3
+    - esp32c5
+    - esp32c6
+    - esp32h2
+    - esp32p4
+    version: 1.0.2
+direct_dependencies:
+- idf
+- jorgecis/irremoteidf
+manifest_hash: b31c76cacfb3e1bf195f6656b2b5f2067bd5281a90c9a685fb7fa7c6d58f8874
+target: esp32
+version: 3.0.0
