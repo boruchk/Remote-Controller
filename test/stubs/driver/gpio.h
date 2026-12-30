@@ -1,4 +1,3 @@
 #pragma once
-using esp_err_t = int;
-constexpr esp_err_t ESP_OK = 0;
+#include "esp_err.h"
 enum gpio_num_t { GPIO_NUM_25 = 25 };

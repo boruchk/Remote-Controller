@@ -6,6 +6,7 @@
 #include "ac_timer.hpp"
 #include "button_store.hpp"
 #include "code_log.hpp"
+#include "google_home.hpp"
 #include "wifi_manager.hpp"
 
 // Serves the web page and the data it shows:
@@ -21,8 +22,9 @@
 class WebServer {
 public:
     WebServer(const WifiManager &wifi, const CodeLog &codes, AcController &ac, AcTimer &timer,
-              ButtonStore &buttons)
-        : wifi_(wifi), codes_(codes), ac_(ac), timer_(timer), buttons_(buttons)
+              ButtonStore &buttons, const GoogleHome &google_home)
+        : wifi_(wifi), codes_(codes), ac_(ac), timer_(timer), buttons_(buttons),
+          google_home_(google_home)
     {
     }
 
@@ -44,5 +46,6 @@ private:
     AcController &ac_;
     AcTimer &timer_;
     ButtonStore &buttons_;
+    const GoogleHome &google_home_;
     httpd_handle_t server_ = nullptr;
 };

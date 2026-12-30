@@ -17,8 +17,8 @@ It must be able to control an air conditioner, not just TV-type remotes. AC remo
 1. **Read codes:** working. Read the AC remote with the VS1838B receiver.
 2. **Wi-Fi and web page:** working. Shows device status and received codes.
 3. **Send codes and basic AC controls:** working, tested on the real AC on 2026-12-30. The web page sets power, mode, temperature and fan speed. After sending, the device checks whether its own receiver saw the signal and shows the result.
-4. **Saved settings, timer and saved buttons:** written on the `timer-buttons` branch, not tested on the board. The AC settings, one timer and up to 24 buttons are kept in NVS. A button is made from a received code on the web page.
-5. **Google Home:** Sinric Pro's window AC device. It has no fan-only mode and uses Celsius, while the AC uses whole degrees Fahrenheit.
+4. **Saved settings, timer and saved buttons:** the timer is tested on the board. The AC settings, one timer and up to 24 buttons are kept in NVS. A button is made from a received code on the web page.
+5. **Google Home:** on the `google-home` branch. Connects, and power and fan speed work. So do mode and temperature commands. The fix for the temperature Google Home shows is not tested on the board.
 
 Check firmware size after every build and free memory (on the web page) after every step; RAM is the tighter limit.
 
@@ -34,7 +34,26 @@ Agreed on 2026-12-26:
 - **Hold** is left out.
 - **Saved buttons** replay the received timings at 38 kHz, whatever the protocol.
 - **Wi-Fi control:** a web page served by `esp_http_server`, built before Google Home. No password, home network only.
-- **Google Home:** Sinric Pro through its ESP-IDF component. Matter (as a thermostat) is a possible later upgrade; the user has a Nest Mini, which works as a Matter hub.
+- **Google Home:** a Sinric Pro device, through the `sinricpro/esp-idf` component (`GoogleHome`). Matter (as a thermostat) is a possible later upgrade; the user has a Nest Mini, which works as a Matter hub.
+  - We handle its raw commands ourselves. The component's window AC code does not understand the lower-case mode names from Google Home (`cool`, `fan-only`, `off`). This uses the component's internal functions, so its version is fixed at 1.3.0.
+  - Commands use the temperature scale set in the Sinric Pro account (Fahrenheit was seen on the board). Reports must be in Celsius: 69 was shown as 156 F. Google Home shows a room temperature of 32 F, because the board has no temperature sensor.
+  - For Google Home, the "Window AC" type offers cool, fan only and off, and the "Thermostat" type offers heat, cool and off. The code works with either. Auto is refused.
+  - Google Home does not show fan speed for a "Thermostat", even from a custom template with Range (tried by the user). An optional second device of type "Fan" covers it. Turning that on starts fan-only mode if the AC is off, and turning it off is refused while heating or cooling.
+  - Fan speed is accepted as levels 1-3 (low, auto, high) or as a percentage.
+  - Its limit is one event per second for each kind of setting, so changes are reported one at a time.
+  - Its control over the local network is turned off; the web page covers that.
+
+## Files
+
+Each `.hpp` sits next to its `.cpp`. A new source file goes in `SRCS` in `main/CMakeLists.txt`. Headers are included by name only, so keep the names unique.
+
+- `main/main.cpp`: creates everything and runs the main loop
+- `main/ac/`: the AC's messages, settings and timer
+- `main/ir/`: receiving and sending IR, received codes, saved buttons. `remote.cpp` ties these together.
+- `main/network/`: Wi-Fi, web server, Google Home
+- `main/system/`: flash storage and the time of day
+- `main/www/`: the web page
+- `test/`: tests that run on the PC, with stand-ins for ESP-IDF in `test/stubs/`
 
 ## Pins
 
@@ -67,7 +86,7 @@ Agreed on 2026-12-26:
   - off, heat, 61, high, on timer 1 h: `222222222230013D44000100005D`
   - off, heat, 61, high, on timer 12 h: `222222222230013D44000C000068`
 - Hold locks the remote's own buttons; the AC's front panel still works.
-- The IR library has no Islandaire support and reports these messages as `TEKNOPOINT`. `main/islandaire.cpp` decodes and builds them.
+- The IR library has no Islandaire support and reports these messages as `TEKNOPOINT`. `main/ac/islandaire.cpp` decodes and builds them.
 - After changing the IR, timer or button code, run the tests in `test/` on the PC (command at the top of each file). `remote_test.cpp` simulates the hardware and time. Use the compiler in `C:\msys64\ucrt64\bin`; the older MinGW on PATH does not work.
 
 ## Hardware
@@ -87,7 +106,7 @@ idf.py -p COM7 flash monitor
 ```
 
 - The leading `. ` is required; without it `idf.py` may not be defined in the terminal.
-- Set the Wi-Fi name and password with `idf.py menuconfig` > Remote controller. They are saved in `sdkconfig`. Never put them in `sdkconfig.defaults` or any other committed file, and don't print `sdkconfig`'s password. `set-target` clears them.
+- Set the Wi-Fi name and password with `idf.py menuconfig` > Remote controller. They are saved in `sdkconfig`, as are the Sinric Pro app key, app secret and device IDs. Never put them in `sdkconfig.defaults` or any other committed file, and don't print these values from `sdkconfig`. `set-target` clears them.
 - `MINIMAL_BUILD` is on, so list every ESP-IDF component `main` uses in `PRIV_REQUIRES` in `main/CMakeLists.txt`.
 - Don't build while the user is building in VS Code; both use `build/`.
 - Flashing replaces the program on the board, so only flash when asked to.

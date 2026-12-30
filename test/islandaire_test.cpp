@@ -1,5 +1,5 @@
 // Checks the Islandaire messages against captures of the real remote. Runs on a PC:
-//   g++ -std=c++23 -Imain test/islandaire_test.cpp main/islandaire.cpp -o islandaire_test
+//   g++ -std=c++23 -Imain/ac test/islandaire_test.cpp main/ac/islandaire.cpp -o islandaire_test
 
 #include <cstdio>
 #include <string>

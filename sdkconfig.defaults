@@ -13,3 +13,7 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
 # Debug commands we don't use; they need the console component
 CONFIG_MDNS_ENABLE_CONSOLE_CLI=n
+
+# The web page already gives control over the home network, so don't open a second
+# way in. This also saves memory.
+CONFIG_SINRICPRO_ENABLE_LOCAL_CONTROL=n

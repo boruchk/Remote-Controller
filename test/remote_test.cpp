@@ -1,6 +1,6 @@
 // Runs the IR loop on a PC with simulated hardware, flash and time:
-//   g++ -std=c++23 -Itest/stubs -Imain test/remote_test.cpp main/remote.cpp main/ac_controller.cpp
-//       main/ac_timer.cpp main/button_store.cpp main/code_log.cpp main/islandaire.cpp -o remote_test
+//   g++ -std=c++23 -Itest/stubs -Imain/ac -Imain/ir -Imain/system test/remote_test.cpp main/ac/*.cpp
+//       main/ir/remote.cpp main/ir/button_store.cpp main/ir/code_log.cpp -o remote_test
 
 #include <cstdio>
 #include <map>

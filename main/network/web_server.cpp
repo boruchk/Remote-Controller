@@ -96,6 +96,16 @@ const char *to_string(AcTimer::Status status)
     return "";
 }
 
+const char *to_string(GoogleHome::Status status)
+{
+    switch (status) {
+    case GoogleHome::Status::NotSetUp: return "not_set_up";
+    case GoogleHome::Status::NotConnected: return "not_connected";
+    case GoogleHome::Status::Connected: return "connected";
+    }
+    return "";
+}
+
 cJSON *timer_to_json(const AcTimer::Snapshot &timer)
 {
     cJSON *json = cJSON_CreateObject();
@@ -243,6 +253,7 @@ esp_err_t WebServer::handle_status(httpd_req_t *request)
     cJSON_AddNumberToObject(json.get(), "uptime_s", esp_timer_get_time() / 1000000);
     cJSON_AddStringToObject(json.get(), "ip", self->wifi_.ip().c_str());
     cJSON_AddNumberToObject(json.get(), "rssi", self->wifi_.rssi());
+    cJSON_AddStringToObject(json.get(), "google_home", to_string(self->google_home_.status()));
     cJSON_AddNumberToObject(json.get(), "heap_free", heap_caps_get_free_size(MALLOC_CAP_8BIT));
     cJSON_AddNumberToObject(json.get(), "heap_min_free",
                             heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));

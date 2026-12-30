@@ -102,6 +102,7 @@
     <dl>
       <dt>Address</dt><dd id="ip">–</dd>
       <dt>Wi-Fi signal</dt><dd id="rssi">–</dd>
+      <dt>Google Home</dt><dd id="google-home">–</dd>
       <dt>Running for</dt><dd id="uptime">–</dd>
       <dt>Free memory</dt><dd id="heap">–</dd>
       <dt>Version</dt><dd id="version">–</dd>
@@ -233,6 +234,8 @@ const CHECK_TEXT = {
   unclear: 'Sent, but the receiver saw a garbled signal.',
   not_seen: 'Sent, but the receiver did not see the signal. Check the LED if the AC did not respond.',
 };
+
+const GOOGLE_HOME_TEXT = { not_set_up: 'not set up', not_connected: 'not connected', connected: 'connected' };
 
 function showAc() {
   $('ac').disabled = false;
@@ -367,6 +370,7 @@ async function update() {
     lastUptime = status.uptime_s;
     $('ip').textContent = status.ip;
     $('rssi').textContent = describeSignal(status.rssi);
+    $('google-home').textContent = GOOGLE_HOME_TEXT[status.google_home];
     $('uptime').textContent = formatDuration(status.uptime_s);
     $('heap').textContent = `${Math.round(status.heap_free / 1024)} KB (lowest ${Math.round(status.heap_min_free / 1024)} KB)`;
     $('version').textContent = status.version;

@@ -8,6 +8,7 @@
 #include "ac_timer.hpp"
 #include "button_store.hpp"
 #include "code_log.hpp"
+#include "google_home.hpp"
 #include "ir_receiver.hpp"
 #include "ir_sender.hpp"
 #include "remote.hpp"
@@ -39,7 +40,8 @@ extern "C" void app_main(void)
     static CodeLog codes;
     static Remote remote(receiver, sender, ac, timer, buttons, codes);
     static WifiManager wifi;
-    static WebServer web_server(wifi, codes, ac, timer, buttons);
+    static GoogleHome google_home(ac);
+    static WebServer web_server(wifi, codes, ac, timer, buttons, google_home);
 
     init_nvs();
     ac.load();
@@ -57,6 +59,7 @@ extern "C" void app_main(void)
 
     while (true) {
         remote.step();
+        google_home.step(wifi.connected());
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
