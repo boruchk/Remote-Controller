@@ -11,7 +11,39 @@ const char *TAG = "ir_sender";
 constexpr uint32_t kResolutionHz = 1000 * 1000;  // 1 tick = 1 microsecond
 constexpr uint32_t kCarrierHz = 38000;
 constexpr float kCarrierDuty = 0.33;
-constexpr int kSendTimeoutMs = 1000;
+constexpr int kSendTimeoutMs = 1500;
+constexpr uint16_t kMaxDuration = 32767;  // the hardware has 15 bits for each time
+
+// Each symbol holds two times. Times that are too long are split in parts.
+std::vector<rmt_symbol_word_t> to_symbols(std::span<const uint16_t> timings)
+{
+    std::vector<rmt_symbol_word_t> symbols;
+    symbols.reserve(timings.size() / 2 + 2);
+    bool first_half = true;
+    const auto add = [&](bool on, uint16_t duration) {
+        if (first_half) {
+            // The second time stays 0 if nothing follows, which marks the end.
+            rmt_symbol_word_t symbol = {};
+            symbol.level0 = on;
+            symbol.duration0 = duration;
+            symbols.push_back(symbol);
+        } else {
+            symbols.back().level1 = on;
+            symbols.back().duration1 = duration;
+        }
+        first_half = !first_half;
+    };
+
+    for (size_t i = 0; i < timings.size(); i++) {
+        const bool on = i % 2 == 0;
+        uint16_t left = timings[i];
+        for (; left > kMaxDuration; left -= kMaxDuration) {
+            add(on, kMaxDuration);
+        }
+        add(on, left);
+    }
+    return symbols;
+}
 
 }  // namespace
 
@@ -37,15 +69,7 @@ void IrSender::begin()
 
 esp_err_t IrSender::send(std::span<const uint16_t> timings)
 {
-    std::vector<rmt_symbol_word_t> symbols((timings.size() + 1) / 2);
-    for (size_t i = 0; i < symbols.size(); i++) {
-        symbols[i].level0 = 1;
-        symbols[i].duration0 = timings[i * 2];
-        symbols[i].level1 = 0;
-        // A zero duration marks the end, for signals that finish with an on time.
-        symbols[i].duration1 = i * 2 + 1 < timings.size() ? timings[i * 2 + 1] : 0;
-    }
-
+    const auto symbols = to_symbols(timings);
     const rmt_transmit_config_t transmit_config = {};
     ESP_RETURN_ON_ERROR(rmt_transmit(channel_, encoder_, symbols.data(),
                                      symbols.size() * sizeof(symbols[0]), &transmit_config),

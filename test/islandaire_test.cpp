@@ -1,5 +1,5 @@
 // Checks the Islandaire messages against captures of the real remote. Runs on a PC:
-//   g++ -std=c++23 -Imain test/islandaire_test.cpp main/islandaire.cpp -o islandaire_test
+//   g++ -std=c++23 -Imain/ac test/islandaire_test.cpp main/ac/islandaire.cpp -o islandaire_test
 
 #include <cstdio>
 #include <string>
@@ -39,6 +39,10 @@ const Capture kCaptures[] = {
     {"22222222222C013D44000200005A", {true, AcMode::Heat, 61, AcFan::High, 2}},
     {"22222222222C013D44000B000063", {true, AcMode::Heat, 61, AcFan::High, 11}},
     {"22222222222C013D44000C000064", {true, AcMode::Heat, 61, AcFan::High, 12}},
+    {"222222222230013D44000100005D", {false, AcMode::Heat, 61, AcFan::High, 1}},
+    {"222222222230013D44000200005E", {false, AcMode::Heat, 61, AcFan::High, 2}},
+    {"222222222230013D44000300005F", {false, AcMode::Heat, 61, AcFan::High, 3}},
+    {"222222222230013D44000C000068", {false, AcMode::Heat, 61, AcFan::High, 12}},
 };
 
 // The first capture above, as timed by the receiver.

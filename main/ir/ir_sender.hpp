@@ -15,8 +15,8 @@ public:
 
     void begin();
 
-    // Sends on and off times in microseconds (each at most 32767), alternating
-    // and starting with on. Returns once the whole signal has been sent.
+    // Sends on and off times in microseconds, alternating and starting with on.
+    // They must not be 0. Returns once the whole signal has been sent.
     esp_err_t send(std::span<const uint16_t> timings);
 
 private:

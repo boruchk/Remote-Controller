@@ -52,7 +52,8 @@ constexpr uint8_t kPreamble = 0x22;
 // Byte 5
 constexpr uint8_t kFlagsBase = 0x20;
 constexpr uint8_t kPowerFlag = 0x04;
-constexpr uint8_t kTimerFlag = 0x08;
+constexpr uint8_t kOffTimerFlag = 0x08;
+constexpr uint8_t kOnTimerFlag = 0x10;
 
 // Byte 6
 constexpr uint8_t kModeHeat = 0x01;
@@ -99,7 +100,8 @@ Message encode(const AcState &state)
     Message message = {};
     std::fill_n(message.begin(), kPreambleSize, kPreamble);
 
-    message[5] = kFlagsBase | (state.power ? kPowerFlag : 0) | (timer ? kTimerFlag : 0);
+    const uint8_t timer_flag = state.power ? kOffTimerFlag : kOnTimerFlag;
+    message[5] = kFlagsBase | (state.power ? kPowerFlag : 0) | (timer ? timer_flag : 0);
 
     switch (state.mode) {
     case AcMode::Heat: message[6] = kModeHeat; break;
@@ -152,7 +154,7 @@ std::optional<AcState> decode(std::span<const uint8_t> message)
     default: return std::nullopt;
     }
 
-    state.timer_hours = (message[5] & kTimerFlag) ? message[10] : 0;
+    state.timer_hours = (message[5] & (kOffTimerFlag | kOnTimerFlag)) ? message[10] : 0;
     return state;
 }
 

@@ -36,6 +36,16 @@
   .temperature { display: flex; align-items: center; justify-content: center; gap: 24px; padding-top: 12px; }
   .temperature button { width: 56px; height: 56px; border-radius: 50%; font-size: 1.5rem; padding: 0; }
   .temperature output { font-size: 2.75rem; font-weight: 600; min-width: 3.2ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row > :first-child { flex: 1; }
+  select, input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; min-height: 44px; }
+  .row button { min-height: 44px; }
+  .title { display: flex; justify-content: space-between; align-items: baseline; }
+  .buttons { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+  .buttons button { min-height: 52px; overflow-wrap: anywhere; }
+  .editing button { border-color: var(--bad); color: var(--bad); }
+  [hidden] { display: none !important; }
+  #button-note { margin: 0 0 4px; min-height: 1.5em; }
   #ac-note { margin: 12px 0 0; min-height: 1.5em; }
 </style>
 </head>
@@ -68,15 +78,31 @@
           <button type="button" data-value="high">High</button>
         </div>
       </fieldset>
+      <fieldset><legend>Timer</legend>
+        <div id="timer-form" class="row">
+          <label for="timer-minutes" id="timer-label">Turn off in</label>
+          <select id="timer-minutes"></select>
+          <button type="button" id="timer-start">Start</button>
+        </div>
+        <div id="timer-running" class="row" hidden>
+          <span id="timer-text"></span>
+          <button type="button" id="timer-cancel">Cancel</button>
+        </div>
+      </fieldset>
     </fieldset>
     <p id="ac-note" class="muted" role="status"></p>
   </section>
+
+  <div class="title"><h2>Saved buttons</h2><button type="button" id="edit" hidden>Edit</button></div>
+  <p id="button-note" class="muted" role="status"></p>
+  <div id="buttons" class="buttons"></div>
 
   <h2>Device</h2>
   <section class="card">
     <dl>
       <dt>Address</dt><dd id="ip">–</dd>
       <dt>Wi-Fi signal</dt><dd id="rssi">–</dd>
+      <dt>Google Home</dt><dd id="google-home">–</dd>
       <dt>Running for</dt><dd id="uptime">–</dd>
       <dt>Free memory</dt><dd id="heap">–</dd>
       <dt>Version</dt><dd id="version">–</dd>
@@ -96,7 +122,15 @@
     <details>
       <summary>Raw timings</summary>
       <pre class="raw"></pre>
-      <button type="button">Copy everything</button>
+      <button type="button" class="copy">Copy everything</button>
+    </details>
+    <details class="save">
+      <summary>Save as button</summary>
+      <form class="row">
+        <input name="name" maxlength="24" required autocomplete="off" placeholder="Name, e.g. TV power" aria-label="Button name">
+        <button>Save</button>
+      </form>
+      <p class="muted" role="status"></p>
     </details>
   </article>
 </template>
@@ -111,11 +145,29 @@ let lastUptime = 0;
 let ac = null;        // the AC settings shown
 let acChanges = 0;    // counts our changes, to ignore replies older than the last one
 let acSending = false;
+let shownButtons = '';
+let editing = false;
 
 async function getJson(url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
   if (!response.ok) throw new Error(response.status);
   return response.json();
+}
+
+// Sends a change. If the device refuses it, the error has the device's explanation.
+async function send(method, url, body) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    throw new Error('Could not reach the device.');
+  }
+  if (!response.ok) throw new Error(await response.text());
 }
 
 function formatDuration(seconds) {
@@ -146,12 +198,26 @@ function showCode(code) {
   card.querySelector('.time').textContent = time + (code.overflow ? ' – too long, incomplete' : '');
   card.querySelector('.summary').textContent = code.summary.trim();
   card.querySelector('.ac').textContent = ac;
-  card.querySelector('.raw').textContent = code.source_code.trim();
-  const button = card.querySelector('button');
+  const raw = `uint16_t rawData[${code.timings.split(',').length}] = {${code.timings}};`;
+  card.querySelector('.raw').textContent = raw;
+  const button = card.querySelector('.copy');
   button.onclick = () => {
-    const ok = copyText([code.summary.trim(), ac, code.source_code.trim()].filter(Boolean).join('\n'));
+    const ok = copyText([code.summary.trim(), ac, raw].filter(Boolean).join('\n'));
     button.textContent = ok ? 'Copied' : 'Copy failed';
     setTimeout(() => button.textContent = 'Copy everything', 1500);
+  };
+  const form = card.querySelector('form');
+  const note = card.querySelector('.save p');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    note.textContent = '';
+    try {
+      await send('POST', '/api/buttons', { code_id: code.id, name: form.elements.name.value.trim() });
+      note.textContent = 'Saved. The button is near the top of the page.';
+      form.reset();
+    } catch (error) {
+      note.textContent = error.message;
+    }
   };
   $('codes').prepend(card);
   while ($('codes').children.length > MAX_SHOWN) $('codes').lastElementChild.remove();
@@ -169,6 +235,8 @@ const CHECK_TEXT = {
   not_seen: 'Sent, but the receiver did not see the signal. Check the LED if the AC did not respond.',
 };
 
+const GOOGLE_HOME_TEXT = { not_set_up: 'not set up', not_connected: 'not connected', connected: 'connected' };
+
 function showAc() {
   $('ac').disabled = false;
   $('temperature').textContent = `${ac.temperature}°F`;
@@ -182,12 +250,13 @@ function showAc() {
   }
   $('ac-note').textContent = !ac.known
     ? 'Current settings unknown. They appear after you press a button here or on the AC remote.'
-    : ac.timer_hours ? `The AC's own timer was set to ${ac.timer_hours} h on its remote.` : CHECK_TEXT[ac.check];
+    : CHECK_TEXT[ac.check];
+  $('timer-label').textContent = ac.known && !ac.power ? 'Turn on in' : 'Turn off in';
 }
 
 function changeAc(change) {
   // Choosing a mode, temperature or fan speed before anything is known turns the AC on.
-  ac = { ...ac, power: ac.known ? ac.power : true, ...change, known: true, check: 'none', timer_hours: 0 };
+  ac = { ...ac, power: ac.known ? ac.power : true, ...change, known: true, check: 'none' };
   acChanges++;
   showAc();
   if (!acSending) sendAc();
@@ -200,15 +269,9 @@ async function sendAc() {
   do {
     sentChange = acChanges;
     try {
-      const response = await fetch('/api/ac', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ power: ac.power, mode: ac.mode, temperature: ac.temperature, fan: ac.fan }),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) throw new Error(response.status);
-    } catch {
-      $('ac-note').textContent = 'Could not reach the device.';
+      await send('POST', '/api/ac', { power: ac.power, mode: ac.mode, temperature: ac.temperature, fan: ac.fan });
+    } catch (error) {
+      $('ac-note').textContent = error.message;
     }
   } while (sentChange !== acChanges);
   acSending = false;
@@ -223,21 +286,100 @@ for (const group of document.querySelectorAll('[data-field]')) {
 $('cooler').onclick = () => changeAc({ temperature: ac.temperature - 1 });
 $('warmer').onclick = () => changeAc({ temperature: ac.temperature + 1 });
 
+function showTimer(timer) {
+  $('timer-form').hidden = timer.status !== 'none';
+  $('timer-running').hidden = timer.status === 'none';
+  $('timer-cancel').textContent = timer.status === 'missed' ? 'OK' : 'Cancel';
+  const action = timer.turn_on ? 'on' : 'off';
+  if (timer.status === 'running') {
+    const end = new Date(Date.now() + timer.remaining_s * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    $('timer-text').textContent = `Turns ${action} in ${formatDuration(timer.remaining_s)}, at ${end}` +
+      (timer.from_remote ? '. Set on the AC remote.' : '');
+  } else if (timer.status === 'waiting') {
+    $('timer-text').textContent = `Set to turn ${action}. The device restarted and is getting the time from the internet.`;
+  } else if (timer.status === 'missed') {
+    $('timer-text').textContent = 'The timer ran out while the device had no power, so nothing was sent.';
+  }
+}
+
+async function changeTimer(method, body) {
+  while (acSending) await new Promise(resolve => setTimeout(resolve, 50));  // keep our changes in order
+  acChanges++;
+  try {
+    await send(method, '/api/timer', body);
+    $('ac-note').textContent = '';
+    showTimer((await getJson('/api/status')).timer);
+  } catch (error) {
+    $('ac-note').textContent = error.message;
+  }
+}
+
+for (const minutes of [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720]) {
+  const text = minutes < 60 ? `${minutes} minutes` : minutes === 60 ? '1 hour' : `${minutes / 60} hours`;
+  $('timer-minutes').append(new Option(text, minutes, minutes === 60, minutes === 60));
+}
+$('timer-start').onclick = () =>
+  changeTimer('POST', { turn_on: ac.known && !ac.power, minutes: Number($('timer-minutes').value) });
+$('timer-cancel').onclick = () => changeTimer('DELETE');
+
+function showButtons(buttons, check) {
+  // Only rebuild the buttons when they change, so that a tap is never lost.
+  const key = JSON.stringify([buttons, editing]);
+  if (key !== shownButtons) {
+    shownButtons = key;
+    editing = editing && buttons.length > 0;
+    $('edit').hidden = buttons.length === 0;
+    $('edit').textContent = editing ? 'Done' : 'Edit';
+    $('buttons').classList.toggle('editing', editing);
+    $('buttons').replaceChildren(...buttons.map(({ id, name }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = editing ? `Delete ${name}` : name;
+      button.onclick = () => useButton(id, name);
+      return button;
+    }));
+  }
+  $('button-note').textContent = buttons.length === 0
+    ? 'None yet. Press a button on any remote, then choose "Save as button" under Received codes.'
+    : check === 'none' ? '' : CHECK_TEXT[check].replace('the AC', 'the device');
+}
+
+async function useButton(id, name) {
+  if (editing && !confirm(`Delete "${name}"?`)) return;
+  try {
+    if (editing) await send('DELETE', `/api/buttons?id=${id}`);
+    else await send('POST', '/api/buttons/press', { id });
+  } catch (error) {
+    $('button-note').textContent = error.message;
+  }
+}
+
+$('edit').onclick = () => {
+  editing = !editing;
+  showButtons(JSON.parse(shownButtons)[0], 'none');
+};
+
 async function update() {
   const changesBefore = acChanges;
   try {
     const status = await getJson('/api/status');
-    if (status.uptime_s < lastUptime) lastId = 0;  // it restarted, so code numbers did too
+    if (status.uptime_s < lastUptime) {  // it restarted, so code numbers did too
+      lastId = 0;
+      for (const element of document.querySelectorAll('.save')) element.remove();
+    }
     lastUptime = status.uptime_s;
     $('ip').textContent = status.ip;
     $('rssi').textContent = describeSignal(status.rssi);
+    $('google-home').textContent = GOOGLE_HOME_TEXT[status.google_home];
     $('uptime').textContent = formatDuration(status.uptime_s);
     $('heap').textContent = `${Math.round(status.heap_free / 1024)} KB (lowest ${Math.round(status.heap_min_free / 1024)} KB)`;
     $('version').textContent = status.version;
     if (changesBefore === acChanges && !acSending) {
       ac = status.ac;
       showAc();
+      showTimer(status.timer);
     }
+    showButtons(status.buttons, status.button_check);
 
     for (const code of await getJson(`/api/codes?after=${lastId}`)) {
       showCode(code);
