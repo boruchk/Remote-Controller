@@ -20,7 +20,7 @@ struct AcState {
     AcMode mode = AcMode::Cool;
     int temperature_f = 72;
     AcFan fan = AcFan::Auto;
-    int timer_hours = 0;  // the AC's own off timer; 0 when not used
+    int timer_hours = 0;  // the AC's own timer, which switches the power; 0 when not used
 
     bool operator==(const AcState &) const = default;
 };

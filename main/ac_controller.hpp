@@ -5,19 +5,22 @@
 #include <optional>
 
 #include "islandaire.hpp"
-
-// Whether our own receiver picked up the last command we sent.
-enum class SignalCheck { None, Seen, Unclear, NotSeen };
+#include "signal_check.hpp"
 
 // Holds the AC's settings as far as we know them; the AC never reports back.
+// They are kept in flash, without the timer, which AcTimer looks after.
 // Every change goes through here, whoever makes it. Safe to use from any task.
 class AcController {
 public:
     struct Snapshot {
         AcState state;
-        bool known = false;  // false until a command has been sent or heard
+        bool known = false;  // false until a command has ever been sent or heard
         SignalCheck check = SignalCheck::None;
     };
+
+    // Restores the settings from before the last restart. Sends nothing.
+    void load();
+    void save_if_changed();
 
     Snapshot snapshot() const;
 
@@ -28,7 +31,7 @@ public:
     // requests, so that several quick changes become one command.
     std::optional<AcState> take_due();
 
-    // Records settings heard from the AC's own remote.
+    // Records settings the AC got in another way, such as from its own remote.
     void observe(const AcState &state);
 
     void set_check(SignalCheck check);
@@ -36,6 +39,7 @@ public:
 private:
     mutable std::mutex mutex_;
     Snapshot current_;
+    std::optional<AcState> saved_;
     bool pending_ = false;
     int64_t requested_us_ = 0;
 };

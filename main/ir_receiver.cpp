@@ -1,5 +1,6 @@
 #include "ir_receiver.hpp"
 
+#include <utility>
 #include <vector>
 
 #include "IRac.h"
@@ -14,15 +15,14 @@ constexpr uint8_t kEndOfMessageMs = 50;
 // Unrecognised messages shorter than this are treated as noise.
 constexpr uint16_t kMinUnknownSize = 12;
 
-// The library does not know this protocol and reports it as another brand.
-std::optional<AcState> decode_our_ac(const decode_results &results)
+std::vector<uint16_t> read_timings(const decode_results &results)
 {
     std::vector<uint16_t> timings;
     timings.reserve(results.rawlen);
     for (uint16_t i = kStartOffset; i < results.rawlen; i++) {
         timings.push_back(results.rawbuf[i] * kRawTick);
     }
-    return islandaire::decode_timings(timings);
+    return timings;
 }
 
 }  // namespace
@@ -46,12 +46,15 @@ std::optional<IrMessage> IrReceiver::poll()
         return std::nullopt;
     }
 
-    const auto ac = decode_our_ac(results_);
+    auto timings = read_timings(results_);
+
+    // The library does not know our AC's protocol and reports it as another brand.
+    const auto ac = islandaire::decode_timings(timings);
     return IrMessage{
         .summary = resultToHumanReadableBasic(&results_).c_str(),
         .ac_settings = ac ? islandaire::describe(*ac)
                           : IRAcUtils::resultAcToString(&results_).c_str(),
-        .source_code = resultToSourceCode(&results_).c_str(),
+        .timings = std::move(timings),
         .overflow = results_.overflow,
         .ac = ac,
     };

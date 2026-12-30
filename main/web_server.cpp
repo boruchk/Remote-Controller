@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "cJSON.h"
 #include "esp_app_desc.h"
@@ -32,19 +33,31 @@ JsonText to_text(const JsonPtr &json)
     return {cJSON_PrintUnformatted(json.get()), &cJSON_free};
 }
 
+// Text takes far less memory than a JSON array with hundreds of numbers.
+std::string join(const std::vector<uint16_t> &numbers)
+{
+    std::string text;
+    text.reserve(numbers.size() * 6);
+    for (const auto number : numbers) {
+        text += text.empty() ? "" : ", ";
+        text += std::to_string(number);
+    }
+    return text;
+}
+
 void set_json_headers(httpd_req_t *request)
 {
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
 }
 
-uint32_t read_after_parameter(httpd_req_t *request)
+std::optional<uint32_t> read_number_parameter(httpd_req_t *request, const char *name)
 {
     char query[32];
     char value[12];
     if (httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK ||
-        httpd_query_key_value(query, "after", value, sizeof(value)) != ESP_OK) {
-        return 0;
+        httpd_query_key_value(query, name, value, sizeof(value)) != ESP_OK) {
+        return std::nullopt;
     }
     return strtoul(value, nullptr, 10);
 }
@@ -68,14 +81,45 @@ cJSON *ac_to_json(const AcController::Snapshot &ac)
     cJSON_AddStringToObject(json, "mode", to_string(ac.state.mode).data());
     cJSON_AddNumberToObject(json, "temperature", ac.state.temperature_f);
     cJSON_AddStringToObject(json, "fan", to_string(ac.state.fan).data());
-    cJSON_AddNumberToObject(json, "timer_hours", ac.state.timer_hours);
     cJSON_AddStringToObject(json, "check", to_string(ac.check));
     return json;
 }
 
-std::optional<AcState> parse_ac(const char *text)
+const char *to_string(AcTimer::Status status)
 {
-    const JsonPtr json(cJSON_Parse(text), &cJSON_Delete);
+    switch (status) {
+    case AcTimer::Status::None: return "none";
+    case AcTimer::Status::Running: return "running";
+    case AcTimer::Status::WaitingForClock: return "waiting";
+    case AcTimer::Status::Missed: return "missed";
+    }
+    return "";
+}
+
+cJSON *timer_to_json(const AcTimer::Snapshot &timer)
+{
+    cJSON *json = cJSON_CreateObject();
+    cJSON_AddStringToObject(json, "status", to_string(timer.status));
+    cJSON_AddBoolToObject(json, "turn_on", timer.turn_on);
+    cJSON_AddBoolToObject(json, "from_remote", timer.from_remote);
+    cJSON_AddNumberToObject(json, "remaining_s", timer.remaining_s);
+    return json;
+}
+
+cJSON *buttons_to_json(const std::vector<ButtonStore::Button> &buttons)
+{
+    cJSON *json = cJSON_CreateArray();
+    for (const auto &button : buttons) {
+        cJSON *item = cJSON_CreateObject();
+        cJSON_AddNumberToObject(item, "id", button.id);
+        cJSON_AddStringToObject(item, "name", button.name.c_str());
+        cJSON_AddItemToArray(json, item);
+    }
+    return json;
+}
+
+std::optional<AcState> parse_ac(const JsonPtr &json)
+{
     const cJSON *power = cJSON_GetObjectItem(json.get(), "power");
     const cJSON *mode = cJSON_GetObjectItem(json.get(), "mode");
     const cJSON *temperature = cJSON_GetObjectItem(json.get(), "temperature");
@@ -127,6 +171,23 @@ std::optional<std::string> read_body(httpd_req_t *request)
     return body;
 }
 
+// Returns null if the request does not contain valid JSON.
+JsonPtr read_json(httpd_req_t *request)
+{
+    const auto body = is_json(request) ? read_body(request) : std::nullopt;
+    return {body ? cJSON_Parse(body->c_str()) : nullptr, &cJSON_Delete};
+}
+
+esp_err_t send_json(httpd_req_t *request, const JsonPtr &json)
+{
+    const auto text = to_text(json);
+    if (!text) {
+        return httpd_resp_send_500(request);
+    }
+    set_json_headers(request);
+    return httpd_resp_sendstr(request, text.get());
+}
+
 JsonPtr code_to_json(const LoggedCode &code)
 {
     auto json = make_object();
@@ -134,7 +195,7 @@ JsonPtr code_to_json(const LoggedCode &code)
     cJSON_AddNumberToObject(json.get(), "age_s", (esp_timer_get_time() - code.received_us) / 1000000);
     cJSON_AddStringToObject(json.get(), "summary", code.message.summary.c_str());
     cJSON_AddStringToObject(json.get(), "ac_settings", code.message.ac_settings.c_str());
-    cJSON_AddStringToObject(json.get(), "source_code", code.message.source_code.c_str());
+    cJSON_AddStringToObject(json.get(), "timings", join(code.message.timings).c_str());
     cJSON_AddBoolToObject(json.get(), "overflow", code.message.overflow);
     return json;
 }
@@ -145,6 +206,7 @@ void WebServer::start()
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 6144;
+    config.max_uri_handlers = 12;
     config.lru_purge_enable = true;  // drop the oldest connection instead of refusing new ones
     ESP_ERROR_CHECK(httpd_start(&server_, &config));
 
@@ -153,6 +215,11 @@ void WebServer::start()
         {.uri = "/api/status", .method = HTTP_GET, .handler = handle_status, .user_ctx = this},
         {.uri = "/api/codes", .method = HTTP_GET, .handler = handle_codes, .user_ctx = this},
         {.uri = "/api/ac", .method = HTTP_POST, .handler = handle_set_ac, .user_ctx = this},
+        {.uri = "/api/timer", .method = HTTP_POST, .handler = handle_start_timer, .user_ctx = this},
+        {.uri = "/api/timer", .method = HTTP_DELETE, .handler = handle_cancel_timer, .user_ctx = this},
+        {.uri = "/api/buttons", .method = HTTP_POST, .handler = handle_save_button, .user_ctx = this},
+        {.uri = "/api/buttons", .method = HTTP_DELETE, .handler = handle_delete_button, .user_ctx = this},
+        {.uri = "/api/buttons/press", .method = HTTP_POST, .handler = handle_press_button, .user_ctx = this},
     };
     for (const auto &route : routes) {
         ESP_ERROR_CHECK(httpd_register_uri_handler(server_, &route));
@@ -180,19 +247,17 @@ esp_err_t WebServer::handle_status(httpd_req_t *request)
     cJSON_AddNumberToObject(json.get(), "heap_min_free",
                             heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
     cJSON_AddItemToObject(json.get(), "ac", ac_to_json(self->ac_.snapshot()));
-
-    const auto text = to_text(json);
-    if (!text) {
-        return httpd_resp_send_500(request);
-    }
-    set_json_headers(request);
-    return httpd_resp_sendstr(request, text.get());
+    cJSON_AddItemToObject(json.get(), "timer", timer_to_json(self->timer_.snapshot()));
+    const auto buttons = self->buttons_.snapshot();
+    cJSON_AddItemToObject(json.get(), "buttons", buttons_to_json(buttons.buttons));
+    cJSON_AddStringToObject(json.get(), "button_check", to_string(buttons.check));
+    return send_json(request, json);
 }
 
 esp_err_t WebServer::handle_codes(httpd_req_t *request)
 {
     const auto *self = static_cast<WebServer *>(request->user_ctx);
-    uint32_t id = read_after_parameter(request);
+    uint32_t id = read_number_parameter(request, "after").value_or(0);
 
     // Codes are sent one at a time so that only one is copied into memory at once.
     set_json_headers(request);
@@ -228,18 +293,103 @@ esp_err_t WebServer::handle_set_ac(httpd_req_t *request)
 {
     auto *self = static_cast<WebServer *>(request->user_ctx);
 
-    const auto body = is_json(request) ? read_body(request) : std::nullopt;
-    const auto state = body ? parse_ac(body->c_str()) : std::nullopt;
+    const auto state = parse_ac(read_json(request));
     if (!state) {
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid AC settings");
     }
     self->ac_.request(*state);
+    return send_json(request, make_object());
+}
 
-    const JsonPtr json(ac_to_json(self->ac_.snapshot()), &cJSON_Delete);
-    const auto text = to_text(json);
-    if (!text) {
-        return httpd_resp_send_500(request);
+esp_err_t WebServer::handle_start_timer(httpd_req_t *request)
+{
+    constexpr int kMaxMinutes = 24 * 60;
+    auto *self = static_cast<WebServer *>(request->user_ctx);
+
+    const auto json = read_json(request);
+    const cJSON *turn_on = cJSON_GetObjectItem(json.get(), "turn_on");
+    const cJSON *minutes = cJSON_GetObjectItem(json.get(), "minutes");
+    if (!cJSON_IsBool(turn_on) || !cJSON_IsNumber(minutes) || minutes->valueint < 1 ||
+        minutes->valueint > kMaxMinutes) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid timer");
     }
-    set_json_headers(request);
-    return httpd_resp_sendstr(request, text.get());
+    // If the AC still has a timer from its remote, a command without one clears it.
+    if (self->timer_.cancel_from_remote()) {
+        self->ac_.request(self->ac_.snapshot().state);
+    }
+    self->timer_.start(cJSON_IsTrue(turn_on), minutes->valueint, false);
+    return send_json(request, make_object());
+}
+
+esp_err_t WebServer::handle_cancel_timer(httpd_req_t *request)
+{
+    auto *self = static_cast<WebServer *>(request->user_ctx);
+
+    if (self->timer_.cancel_from_remote()) {
+        self->ac_.request(self->ac_.snapshot().state);
+    } else {
+        self->timer_.cancel();
+    }
+    return send_json(request, make_object());
+}
+
+esp_err_t WebServer::handle_save_button(httpd_req_t *request)
+{
+    auto *self = static_cast<WebServer *>(request->user_ctx);
+
+    const auto json = read_json(request);
+    const cJSON *code_id = cJSON_GetObjectItem(json.get(), "code_id");
+    const cJSON *name = cJSON_GetObjectItem(json.get(), "name");
+    if (!cJSON_IsNumber(code_id) || code_id->valueint < 1 || !cJSON_IsString(name)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid button");
+    }
+
+    const uint32_t id = code_id->valueint;
+    const auto code = self->codes_.next_after(id - 1);
+    if (!code || code->id != id) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
+                                   "This code is too old. Press the button on the remote again.");
+    }
+    if (code->message.overflow) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "This code is incomplete.");
+    }
+
+    switch (self->buttons_.save(name->valuestring, code->message.timings)) {
+    case ButtonStore::SaveResult::Saved:
+        return send_json(request, make_object());
+    case ButtonStore::SaveResult::BadName:
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Use a shorter name.");
+    case ButtonStore::SaveResult::SignalTooLong:
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "The signal is too long. Tap the remote's button briefly and "
+                                   "save the new code.");
+    case ButtonStore::SaveResult::Full:
+        break;
+    }
+    return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                               "There is no room for more buttons. Delete one first.");
+}
+
+esp_err_t WebServer::handle_delete_button(httpd_req_t *request)
+{
+    auto *self = static_cast<WebServer *>(request->user_ctx);
+
+    const auto id = read_number_parameter(request, "id");
+    if (!id || !self->buttons_.remove(*id)) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "There is no such button.");
+    }
+    return send_json(request, make_object());
+}
+
+esp_err_t WebServer::handle_press_button(httpd_req_t *request)
+{
+    auto *self = static_cast<WebServer *>(request->user_ctx);
+
+    const auto json = read_json(request);
+    const cJSON *id = cJSON_GetObjectItem(json.get(), "id");
+    if (!cJSON_IsNumber(id) || !self->buttons_.press(id->valueint)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "The button does not exist or too many are waiting.");
+    }
+    return send_json(request, make_object());
 }

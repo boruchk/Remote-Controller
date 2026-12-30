@@ -10,6 +10,8 @@
 #include "mdns.h"
 #include "sdkconfig.h"
 
+#include "wall_clock.hpp"
+
 namespace {
 
 const char *TAG = "wifi";
@@ -50,6 +52,8 @@ bool WifiManager::start()
         .skip_unhandled_events = true,
     };
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &retry_timer_));
+
+    wall_clock::init();
 
     const wifi_init_config_t init_config = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init_config));
@@ -110,5 +114,6 @@ void WifiManager::on_event(void *arg, esp_event_base_t base, int32_t id, void *d
         self->ip_ = event->ip_info.ip.addr;
         ESP_LOGI(TAG, "Connected. Open http://%s.local or http://" IPSTR,
                  CONFIG_REMOTE_HOSTNAME, IP2STR(&event->ip_info.ip));
+        wall_clock::sync();
     }
 }
